@@ -1,0 +1,38 @@
+/* Glassreef page shell: the lagoon fills the window, nothing scrolls. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; background: #073b4c; }
+body {
+  display: grid;
+  place-items: center;
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+#stage { position: relative; line-height: 0; }
+#lagoon {
+  width: min(100vw, calc(100vh * 1.6));
+  height: auto;
+  aspect-ratio: 8 / 5;
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+  cursor: crosshair;
+  background: linear-gradient(#3fa9e0, #0877a6);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+#fallback {
+  position: absolute;
+  inset: auto 24px 18px 24px;
+  margin: 0;
+  color: #eaffff;
+  font-size: 15px;
+  line-height: 1.45;
+  text-shadow: 0 1px 8px rgba(0, 40, 60, 0.8);
+  pointer-events: none;
+  opacity: 0;
+}
+canvas:focus { outline: 3px solid #ffd166; outline-offset: 3px; }
+@media (max-width: 760px) {
+  #lagoon { border-radius: 0; }
+}
