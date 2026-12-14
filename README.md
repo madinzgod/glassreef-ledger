@@ -21,6 +21,9 @@ half again — and landed fish build a streak that multiplies every price.
 Every catch is weighed, priced and written into the catch ledger with a
 fourteen-species journal; coins buy squid, glow lures and better rods at
 the dockside shop, and each day carries a market order to fill by dark.
+Three rival anglers — Mina, Otto and Sari — race you for the day's
+heaviest ledger: every fish you land is a cast for each of them, and the
+dock-race table in the ledger shows exactly who you have to beat.
 
 Controls: 1/2/3 pick a spot, mouse aims, hold and release Space (or the
 mouse) to cast, Space on the bite to hook, hold Space to reel and release

@@ -650,29 +650,57 @@ export function drawFish(ctx, sp, x, y, scale, dir, wiggle, alpha, angle) {
   }
 
   if (sp.shape === "flat") {
-    const flap = Math.sin(wiggle * 0.8) * 17;
-    ctx.fillStyle = sp.body;
-    ctx.beginPath();
-    ctx.moveTo(54, -2);
-    ctx.quadraticCurveTo(16, -32 - flap, -32, -45 - flap);
-    ctx.quadraticCurveTo(-54, -20, -48, 2);
-    ctx.quadraticCurveTo(-32, 28, 8, 32);
-    ctx.quadraticCurveTo(40, 28, 54, -2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(16,36,62,0.35)"; ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.fillStyle = sp.belly;
-    ctx.beginPath(); ctx.ellipse(10, 9, 31, 11, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = sp.body;
-    ctx.beginPath(); ctx.ellipse(50, -13, 14, 7, -0.5, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(50, 9, 14, 7, 0.5, 0, Math.PI * 2); ctx.fill();
+    // A manta, not a blob: wide diamond wings that flap, rolled cephalic
+    // fins at the mouth, gill slits on the pale belly, a whip tail, and
+    // moon-spots glowing along the back.
+    const flap = Math.sin(wiggle * 0.8) * 20;
+    // Whip tail first, behind the wings.
     ctx.strokeStyle = sp.fin; ctx.lineWidth = 3.5; ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-44, 4);
-    ctx.quadraticCurveTo(-88, 12 + Math.sin(wiggle) * 9, -132, 4 + Math.sin(wiggle + 1) * 15);
+    ctx.moveTo(-58, 2);
+    ctx.quadraticCurveTo(-104, 10 + Math.sin(wiggle) * 10,
+      -150, 2 + Math.sin(wiggle + 1) * 17);
     ctx.stroke();
-    spotsOn(ctx, sp, 74, 21, 0);
-    eye(ctx, 35, -7, 4.2);
+    // Wings: one swept diamond, tips lifted by the flap.
+    const grad = ctx.createLinearGradient(0, -52, 0, 40);
+    grad.addColorStop(0, sp.body);
+    grad.addColorStop(1, sp.fin);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(62, -4);                                   // mouth
+    ctx.quadraticCurveTo(28, -34 - flap * 0.4, -18, -52 - flap);  // top wing tip
+    ctx.quadraticCurveTo(-34, -26, -62, 0);               // trailing edge
+    ctx.quadraticCurveTo(-34, 26, -6, 44 + flap * 0.7);   // bottom wing tip
+    ctx.quadraticCurveTo(30, 30, 62, -4);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(10,24,60,0.55)"; ctx.lineWidth = 2.5;
+    ctx.stroke();
+    // Pale belly patch with gill slits.
+    ctx.fillStyle = sp.belly;
+    ctx.beginPath(); ctx.ellipse(16, 8, 34, 15, -0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(40,53,147,0.65)"; ctx.lineWidth = 2.2;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(26 - i * 9, 9, 8 - i, 0.5, 2.4);
+      ctx.stroke();
+    }
+    // Cephalic fins rolled at the mouth.
+    ctx.fillStyle = sp.body;
+    ctx.beginPath(); ctx.ellipse(60, -14, 15, 6.5, -0.55, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(60, 7, 15, 6.5, 0.55, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(10,24,60,0.4)"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.ellipse(60, -14, 15, 6.5, -0.55, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(60, 7, 15, 6.5, 0.55, 0, Math.PI * 2); ctx.stroke();
+    // Moon-spots glowing on the back.
+    ctx.fillStyle = "rgba(190,242,255,0.9)";
+    for (let i = 0; i < 14; i++) {
+      const sx = -44 + seeded(i * 3 + 5) * 88;
+      const sy = -34 + seeded(i * 7 + 2) * 52;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2.2 + seeded(i + 11) * 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    eye(ctx, 44, -10, 4.2);
     ctx.restore();
     return;
   }

@@ -4,6 +4,7 @@
 // alive, log the catch, spend the coins on gear, fill the market order
 // by dark. Weather rolls over the lagoon while you fish — a squall stirs
 // the deep fish up, golden light after rain pays half again as much.
+// Three rival anglers race you for the day's heaviest ledger, too.
 
 import { BAITS, RODS, WEATHERS, speciesById, spotById, pickBitingFish,
   rollWeight, catchValue, phaseForHour, rarityWord, weatherById } from "./species.js";
@@ -13,6 +14,7 @@ import { VIEW, drawSky, drawWater, drawForeground, drawJettyAndFisher, drawFish,
 import { drawTopBar, drawLedgerPanel, drawBottomBar, drawMessageBanner,
   drawPowerMeter, drawFightMeters, drawCatchCard, drawShopPanel, drawDaySummary } from "./render-hud.js";
 import { sfx, setMuted, isMuted } from "./audio.js";
+import { newDockRace, advanceDockRace, raceLeader } from "./dock-race.js";
 
 const canvas = document.getElementById("lagoon");
 const ctx = canvas.getContext("2d");
@@ -54,6 +56,7 @@ const state = {
   combo: 0,               // landed in a row without losing one
   bestCombo: 0,
   casts: 0,
+  rivals: newDockRace(),  // Mina, Otto and Sari race the day's weight
 };
 
 Object.defineProperty(state, "bait", {
@@ -205,6 +208,10 @@ function landCatch() {
     phase: state.phase, spot: state.spotId, grade: f.hookGrade,
   };
   const isRecord = recordCatch(state.ledger, entry);
+  // Your fish is a cast for every rival: the dock race moves with you.
+  const rivalNews = advanceDockRace(state.rivals, rand);
+  const yourKg = state.ledger.catches.reduce((a, c) => a + c.kg, 0);
+  const leader = raceLeader(state.rivals, Math.round(yourKg * 10) / 10);
   state.card = {
     species: f.species, kg: f.kg, coins, isRecord, age: 0,
     grade: f.hookGrade, combo: state.combo,
@@ -221,7 +228,9 @@ function landCatch() {
   if (isRecord) setTimeout(() => sfx.journal(), 700);
   const best = bestCatch(state.ledger);
   say(`Landed! ${f.species.name} (${rarityWord(f.species.rarity)}), ${f.kg.toFixed(1)} kg` +
-    (best && best.kg === f.kg ? " — the biggest line in the ledger!" : " — written in the ledger."), "good");
+    (best && best.kg === f.kg ? " — the biggest line in the ledger!" : " — written in the ledger.") +
+    (leader.you ? " You lead the dock race!" : ` ${leader.name} leads the dock race.`) +
+    (rivalNews.length ? " " + rivalNews[0] : ""), "good");
   state.hint = "SPACE cast again · B spend coins in the shop";
 }
 
@@ -312,6 +321,7 @@ window.addEventListener("keydown", (e) => {
     if (k === "enter") buySelected();
   } else if (state.mode === "dayend" && k === "enter") {
     const met = startNextDay(state.ledger);
+    state.rivals = newDockRace();
     state.hour = 6.4;
     state.mode = "aim";
     say(met ? "Dawn again — a bigger market order today!" : "Dawn again. The ledger waits for better lines.");
@@ -708,6 +718,13 @@ function prefillLedger(rows) {
   }
 }
 
+// Rival totals for a staged frame, set through the race's own shape.
+function stageRace(mina, otto, sari) {
+  state.rivals = newDockRace();
+  const totals = [mina, otto, sari];
+  state.rivals.forEach((r, i) => { r.kg = totals[i]; r.fish = 5 + i; });
+}
+
 window.__glassreef = {
   state,
   stage(name) {
@@ -730,6 +747,7 @@ window.__glassreef = {
       state.ledger.rodId = "carbon";
       prefillLedger([["sergeant", 0.8], ["anthias", 0.3], ["surgeon", 1.4], ["snapper", 2.6],
         ["parrot", 3.4], ["trevally", 4.1], ["lionfish", 2.2], ["snapper", 3.0]]);
+      stageRace(21.4, 19.8, 16.2);
       state.lure = { toX: 860, bobberY: VIEW.surfaceY, lureY: 520, sinkY: 520 };
       const sp = speciesById("marlin");
       state.fight = createFight(sp, 27.4, state.rod, () => 0.5);
@@ -751,18 +769,19 @@ window.__glassreef = {
       splash(pos.x + 40, VIEW.surfaceY, 30, "#b3e5fc");
     } else if (name === "bite-dusk") {
       state.hour = 17.9; state.phase = "dusk"; state.spotId = "reef";
-      state.weather = "breeze";
+      state.weather = "squall";
       state.combo = 2; state.bestCombo = 3;
       state.ledger = newLedger();
       state.ledger.orderCoins = 300;
       prefillLedger([["sardine", 0.3], ["sergeant", 0.7], ["surgeon", 1.2], ["anthias", 0.2],
         ["sardine", 0.4], ["sergeant", 0.9], ["anthias", 0.3]]);
+      stageRace(5.1, 3.8, 4.4);
       state.lure = { toX: 672, bobberY: VIEW.surfaceY + 17, lureY: 452, sinkY: 452 };
-      const sp = speciesById("snapper");
-      state.targetFish = { sp, x: 716, y: 446, dir: -1, wig: 2, kg: 3.1, scared: 0 };
+      const sp = speciesById("lionfish");
+      state.targetFish = { sp, x: 716, y: 446, dir: -1, wig: 2, kg: 2.9, scared: 0 };
       state.mode = "bite";
       state.biteTimer = 99;
-      say("❗ BITE! Press SPACE NOW to set the hook!", "alert");
+      say("❗ SQUALL BITE! Ember Lionfish — SPACE to set the hook!", "alert");
       state.hint = "SPACE set the hook — now!";
       splash(672, VIEW.surfaceY, 30, "#fff59d");
     } else if (name === "night-deep") {
@@ -777,6 +796,7 @@ window.__glassreef = {
       state.ledger.orderCoins = 620;
       prefillLedger([["snapper", 3.0], ["trevally", 4.8], ["eel", 3.9], ["surgeon", 1.5],
         ["sergeant", 0.8], ["anthias", 0.3], ["sardine", 0.4], ["lionfish", 2.6]]);
+      stageRace(18.9, 22.6, 15.7);
       state.lure = { toX: 884, bobberY: VIEW.surfaceY, lureY: 560, sinkY: 560 };
       const sp = speciesById("ray");
       state.fight = createFight(sp, 13.5, state.rod, () => 0.5);
@@ -805,6 +825,7 @@ window.__glassreef = {
       state.ledger.orderCoins = 900;
       prefillLedger([["grouper", 9.8], ["snapper", 3.2], ["parrot", 3.4], ["trevally", 4.1],
         ["lionfish", 2.4], ["surgeon", 1.4], ["sergeant", 0.8], ["marlin", 27.4]]);
+      stageRace(31.2, 44.9, 27.5);
       const sp = speciesById("marlin");
       state.card = {
         species: sp, kg: 27.4, coins: 714, isRecord: true,

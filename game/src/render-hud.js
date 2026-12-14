@@ -7,6 +7,7 @@ import { VIEW, roundRect, drawFish } from "./render-world.js";
 import { ledgerTotals, orderProgress, rarityStars } from "./ledger-shop.js";
 import { speciesById, SPECIES, weatherById } from "./species.js";
 import { tensionZone } from "./fight.js";
+import { raceStandings } from "./dock-race.js";
 
 const INK = "#073b4c";
 const PAPER = "#fff8e7";
@@ -133,6 +134,34 @@ export function drawLedgerPanel(ctx, state) {
     ctx.fillText("writes the first line.", x + 18, VIEW.topBar + 162);
   }
 
+  // Dock race: you and three rivals, heaviest ledger first, with bars
+  // so the gap reads at thumbnail size.
+  const raceY = VIEW.h - 336;
+  ctx.fillStyle = "#eef6f3";
+  roundRect(ctx, x + 14, raceY, VIEW.w - x - 28, 74, 10); ctx.fill();
+  ctx.strokeStyle = "#b9d8cf"; ctx.lineWidth = 1.5;
+  roundRect(ctx, x + 14, raceY, VIEW.w - x - 28, 74, 10); ctx.stroke();
+  ctx.fillStyle = INK;
+  ctx.font = "900 13.5px 'Trebuchet MS', sans-serif";
+  ctx.fillText("🏁 DOCK RACE — heaviest by dark", x + 26, raceY + 20);
+  const standings = raceStandings(state.rivals || [], totals.kg);
+  const topKg = Math.max(1, standings[0].kg);
+  standings.forEach((row, i) => {
+    const ry = raceY + 32 + i * 11;
+    ctx.fillStyle = row.color;
+    ctx.font = row.you ? "900 11.5px 'Trebuchet MS', sans-serif"
+      : "700 11.5px 'Trebuchet MS', sans-serif";
+    ctx.fillText(`${i + 1}. ${row.name}`, x + 26, ry + 4);
+    ctx.fillStyle = "rgba(7,59,76,0.14)";
+    roundRect(ctx, x + 92, ry - 4, 104, 8, 4); ctx.fill();
+    ctx.fillStyle = row.color;
+    roundRect(ctx, x + 92, ry - 4, Math.max(8, 104 * row.kg / topKg), 8, 4); ctx.fill();
+    ctx.fillStyle = INK;
+    ctx.textAlign = "right";
+    ctx.fillText(`${row.kg.toFixed(1)} kg`, VIEW.w - 26, ry + 4);
+    ctx.textAlign = "left";
+  });
+
   // Species journal: every silhouette, lit once landed. Fourteen now —
   // the marlin and the lionfish wait at the end of the row.
   const jy = VIEW.h - 252;
@@ -197,9 +226,17 @@ export function drawBottomBar(ctx, state) {
 
 export function drawMessageBanner(ctx, text, kind) {
   if (!text) return;
-  ctx.font = "900 24px 'Trebuchet MS', sans-serif";
-  const w = Math.min(900, ctx.measureText(text).width + 56);
-  const x = (VIEW.panelX - w) / 2, y = VIEW.topBar + 14;
+  // The banner sits right of the fisher, never over his head, and the
+  // type shrinks to fit instead of running off the water.
+  let size = 24;
+  ctx.font = `900 ${size}px 'Trebuchet MS', sans-serif`;
+  while (ctx.measureText(text).width > 690 && size > 15) {
+    size -= 1;
+    ctx.font = `900 ${size}px 'Trebuchet MS', sans-serif`;
+  }
+  const w = Math.min(746, ctx.measureText(text).width + 56);
+  const cx = Math.min(VIEW.panelX - w / 2 - 14, 596);
+  const x = cx - w / 2, y = VIEW.topBar + 14;
   ctx.fillStyle = kind === "alert" ? "rgba(183,28,28,0.94)"
     : kind === "good" ? "rgba(27,120,70,0.94)" : "rgba(4,47,66,0.88)";
   roundRect(ctx, x, y, w, 46, 23); ctx.fill();
@@ -207,7 +244,7 @@ export function drawMessageBanner(ctx, text, kind) {
   roundRect(ctx, x, y, w, 46, 23); ctx.stroke();
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "center";
-  ctx.fillText(text, VIEW.panelX / 2, y + 31);
+  ctx.fillText(text, cx, y + 31);
   ctx.textAlign = "left";
 }
 
