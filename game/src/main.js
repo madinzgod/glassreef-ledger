@@ -1,12 +1,15 @@
 // Glassreef — the clearwater catch ledger. Cast into a bright lagoon you
-// can see straight through: pick a spot, read the bite, fight the tension,
-// log the catch, spend the coins on gear, fill the market order by dark.
+// can see straight through: pick a spot, read the bite, set the hook on
+// the dip for a PERFECT grade, fight surges and leaps, keep the streak
+// alive, log the catch, spend the coins on gear, fill the market order
+// by dark. Weather rolls over the lagoon while you fish — a squall stirs
+// the deep fish up, golden light after rain pays half again as much.
 
-import { BAITS, RODS, speciesById, spotById, pickBitingFish,
-  rollWeight, catchValue, phaseForHour, rarityWord } from "./species.js";
+import { BAITS, RODS, WEATHERS, speciesById, spotById, pickBitingFish,
+  rollWeight, catchValue, phaseForHour, rarityWord, weatherById } from "./species.js";
 import { newLedger, recordCatch, shopShelves, buyOrEquip, startNextDay, bestCatch } from "./ledger-shop.js";
 import { createFight, stepFight, fightFishPosition } from "./fight.js";
-import { VIEW, drawSky, drawWater, drawJettyAndFisher, drawFish, roundRect } from "./render-world.js";
+import { VIEW, drawSky, drawWater, drawForeground, drawJettyAndFisher, drawFish, roundRect } from "./render-world.js";
 import { drawTopBar, drawLedgerPanel, drawBottomBar, drawMessageBanner,
   drawPowerMeter, drawFightMeters, drawCatchCard, drawShopPanel, drawDaySummary } from "./render-hud.js";
 import { sfx, setMuted, isMuted } from "./audio.js";
@@ -46,6 +49,11 @@ const state = {
   rodTip: { x: 348, y: 118 },
   lean: 0,
   reelClickTimer: 0,
+  weather: "sunny",       // sunny | breeze | squall | golden
+  weatherTimer: 55,
+  combo: 0,               // landed in a row without losing one
+  bestCombo: 0,
+  casts: 0,
 };
 
 Object.defineProperty(state, "bait", {
@@ -59,7 +67,7 @@ function seedAmbient() {
   state.ambient = [];
   const picks = ["sardine", "sardine", "sergeant", "anthias", "anthias", "anthias",
     "surgeon", "snapper", "parrot", "trevally", "eel", "sergeant", "sardine",
-    "anthias", "surgeon", "snapper"];
+    "anthias", "surgeon", "snapper", "lionfish", "koi"];
   picks.forEach((id, i) => {
     const sp = speciesById(id);
     const spot = spotById(sp.spot);
@@ -120,9 +128,17 @@ function releaseCast() {
 function lureLands() {
   const spot = spotById(state.spotId);
   state.mode = "waiting";
-  state.waitTimer = 2.4 + rand() * 4.2;
+  state.casts += 1;
+  const w = weatherById(state.weather);
+  state.waitTimer = (2.4 + rand() * 4.2) / w.bite;
   state.nibbleTimer = 1.1 + rand() * 1.4;
-  const sp = pickBitingFish(state.spotId, state.phase, state.ledger.baitId, rand);
+  let sp = pickBitingFish(state.spotId, state.phase, state.ledger.baitId, rand);
+  // A squall stirs the legends up; golden light coaxes the koi out.
+  if (state.weather === "squall" && state.spotId !== "shallows" && rand() < 0.16) {
+    sp = speciesById(rand() < 0.5 ? "lionfish" : "marlin");
+  } else if (state.weather === "golden" && rand() < 0.14) {
+    sp = speciesById(state.spotId === "drop" ? "marlin" : "koi");
+  }
   const fromLeft = rand() < 0.5;
   state.targetFish = {
     sp,
@@ -150,16 +166,25 @@ function startBite() {
 function setHook() {
   const t = state.targetFish;
   state.fight = createFight(t.sp, t.kg, state.rod, rand);
+  // Hook grade by reaction: the first third of the bite window is
+  // PERFECT — the fish starts tired and the catch pays a bonus.
+  const reacted = 0.9 - state.biteTimer;
+  state.fight.hookGrade = reacted < 0.3 ? "perfect" : reacted < 0.6 ? "great" : "good";
+  if (state.fight.hookGrade === "perfect") state.fight.stamina = 0.82;
   state.mode = "fight";
   state.lean = 0.14;
   splash(t.x, Math.min(t.y, VIEW.surfaceY + 30), 30, "#ffffff");
+  if (state.fight.hookGrade === "perfect") splash(t.x, VIEW.surfaceY, 26, "#ffd54f");
   sfx.hook();
-  say(`Hooked a ${t.sp.name}! Hold SPACE to reel — ease off on the surge!`, "good");
-  state.hint = "hold SPACE reel · release on SURGE · B shop later";
+  say(state.fight.hookGrade === "perfect"
+    ? `⭐ PERFECT HOOK! A ${t.sp.name} — reel it in!`
+    : `Hooked a ${t.sp.name}! Hold SPACE to reel — ease off on the surge!`, "good");
+  state.hint = "hold SPACE reel · release on SURGE & LEAP";
 }
 
 function scareFish(reason) {
   if (state.targetFish) state.targetFish.scared = 1;
+  state.combo = 0;
   state.mode = "aim";
   state.lure = null;
   say(reason, "alert");
@@ -168,13 +193,23 @@ function scareFish(reason) {
 
 function landCatch() {
   const f = state.fight;
-  const coins = catchValue(f.species, f.kg);
+  state.combo += 1;
+  state.bestCombo = Math.max(state.bestCombo, state.combo);
+  // Pay: base value × weather × streak × perfect-hook bonus.
+  const w = weatherById(state.weather);
+  const streakBonus = 1 + Math.min(0.5, (state.combo - 1) * 0.1);
+  const gradeBonus = f.hookGrade === "perfect" ? 1.25 : f.hookGrade === "great" ? 1.1 : 1;
+  const coins = Math.round(catchValue(f.species, f.kg) * w.value * streakBonus * gradeBonus);
   const entry = {
     speciesId: f.species.id, name: f.species.name, kg: f.kg, coins,
-    phase: state.phase, spot: state.spotId,
+    phase: state.phase, spot: state.spotId, grade: f.hookGrade,
   };
   const isRecord = recordCatch(state.ledger, entry);
-  state.card = { species: f.species, kg: f.kg, coins, isRecord, age: 0 };
+  state.card = {
+    species: f.species, kg: f.kg, coins, isRecord, age: 0,
+    grade: f.hookGrade, combo: state.combo,
+  };
+  confetti(340, 300, f.species.rarity >= 5 ? 90 : 46);
   state.mode = "caught";
   state.fight = null;
   state.lure = null;
@@ -191,6 +226,7 @@ function landCatch() {
 }
 
 function loseFish(kind) {
+  state.combo = 0;
   if (kind === "snapped") { state.ledger.snapped += 1; sfx.snap(); }
   else { state.ledger.escaped += 1; sfx.splash(); }
   say(state.fight.message, "alert");
@@ -212,6 +248,19 @@ function splash(x, y, count, color) {
       r: 2 + rand() * 4,
       color,
       gravity: 520,
+    });
+  }
+}
+
+// Coin-and-ribbon confetti for a landed catch — gold for legends.
+function confetti(x, y, count) {
+  const colors = ["#ffd54f", "#ffb703", "#69f0ae", "#4fc3f7", "#ff7eb6", "#ffffff"];
+  for (let i = 0; i < count; i++) {
+    state.particles.push({
+      x: x + (rand() - 0.5) * 260, y: y + (rand() - 0.5) * 60,
+      vx: (rand() - 0.5) * 190, vy: -130 - rand() * 190,
+      life: 1.1 + rand() * 0.9, r: 2.5 + rand() * 3.5,
+      color: colors[i % colors.length], gravity: 330,
     });
   }
 }
@@ -320,6 +369,21 @@ function update(dt) {
   if (state.phase !== wasPhase && state.mode === "aim") {
     say(`${state.phase[0].toUpperCase() + state.phase.slice(1)} on the lagoon — different fish bite now.`);
   }
+  // Weather rolls over the lagoon; a squall is always followed by
+  // golden light, the richest fishing of the day.
+  if (!state.shopOpen && state.mode !== "dayend") {
+    state.weatherTimer -= dt;
+    if (state.weatherTimer <= 0) {
+      state.weatherTimer = 45 + rand() * 40;
+      const next = state.weather === "squall" ? "golden"
+        : WEATHERS[Math.floor(rand() * WEATHERS.length)].id;
+      if (next !== state.weather) {
+        state.weather = next;
+        const w = weatherById(next);
+        if (state.mode === "aim") say(`${w.icon} ${w.name} — ${w.note}.`);
+      }
+    }
+  }
 
   // Ambient fish cruise their home water.
   for (const f of state.ambient) {
@@ -400,8 +464,21 @@ function update(dt) {
     }
     case "fight": {
       const before = state.fight.surge;
+      const wasLeaping = state.fight.leaping;
       stepFight(state.fight, spaceHeld, dt, rand);
       if (state.fight.surge > 0 && before <= 0) sfx.surge();
+      const leapPos = fightFishPosition(state.fight, state.lure.toX, VIEW.surfaceY, VIEW.floorY, state.time);
+      if (state.fight.leaping && !wasLeaping) {
+        splash(leapPos.x, VIEW.surfaceY, 52, "#ffffff");
+        sfx.splash();
+      }
+      if (!state.fight.leaping && wasLeaping) {
+        splash(leapPos.x, VIEW.surfaceY, 64, "#b3e5fc");
+        sfx.splash();
+      }
+      if (state.fight.leaping && rand() < dt * 30) {
+        splash(leapPos.x, Math.max(leapPos.y + 30, VIEW.surfaceY - 40), 3, "#e1f5fe");
+      }
       if (spaceHeld) {
         state.reelClickTimer -= dt;
         if (state.reelClickTimer <= 0) { state.reelClickTimer = 0.09; sfx.reelClick(); }
@@ -540,8 +617,8 @@ function drawAimPreview() {
 
 function draw() {
   ctx.clearRect(0, 0, VIEW.w, VIEW.h);
-  drawSky(ctx, state.phase, state.time);
-  drawWater(ctx, state.phase, state.time, state.spotId);
+  drawSky(ctx, state.phase, state.time, state.weather);
+  drawWater(ctx, state.phase, state.time, state.spotId, state.weather);
 
   // Ambient fish behind the action, then the fish that matters.
   for (const f of state.ambient) {
@@ -558,17 +635,27 @@ function draw() {
     drawLine([[state.rodTip.x, state.rodTip.y],
       [(state.rodTip.x + pos.x) / 2, Math.min(state.rodTip.y, pos.y) + 30],
       [pos.x + dir * -34 * f.species.size, pos.y - 6]],
-      f.surge > 0 ? "#ff5252" : "rgba(255,255,255,0.95)", f.surge > 0 ? 3.4 : 2.4);
-    drawFish(ctx, f.species, pos.x, pos.y, 1.12, dir, f.thrash * 2.2);
+      f.surge > 0 || f.leaping ? "#ff5252" : "rgba(255,255,255,0.95)",
+      f.surge > 0 || f.leaping ? 3.4 : 2.4);
+    if (pos.leaping) {
+      // Shadow on the water under the airborne fish sells the height.
+      ctx.fillStyle = "rgba(3,50,80,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(pos.x, VIEW.surfaceY + 14, 90 * f.species.size * 0.6, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const fightScale = f.species.size > 1.8 ? 0.98 : 1.3;
+    drawFish(ctx, f.species, pos.x, pos.y, fightScale, dir, f.thrash * 2.2, 1, pos.angle);
     // Weight tag riding the fish so the stakes read in the frame.
     ctx.font = "900 17px 'Trebuchet MS', sans-serif";
     const label = `${f.species.name} · ${f.kg.toFixed(1)} kg`;
     const w = ctx.measureText(label).width + 26;
+    const tagY = Math.max(118, pos.y - 92 * f.species.size);
     ctx.fillStyle = "rgba(4,47,66,0.9)";
-    roundRect(ctx, pos.x - w / 2, pos.y - 86 * f.species.size, w, 32, 16); ctx.fill();
+    roundRect(ctx, pos.x - w / 2, tagY, w, 32, 16); ctx.fill();
     ctx.fillStyle = "#ffd54f";
     ctx.textAlign = "center";
-    ctx.fillText(label, pos.x, pos.y - 86 * f.species.size + 22);
+    ctx.fillText(label, pos.x, tagY + 22);
     ctx.textAlign = "left";
   }
 
@@ -583,6 +670,7 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 
+  drawForeground(ctx, state.phase, state.time);
   state.rodTip = { x: 348 + state.lean * 90, y: 118 - Math.abs(state.lean) * 60 };
   drawJettyAndFisher(ctx, state.phase, state.time, state.rodTip, state.lean);
 
@@ -608,7 +696,8 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // Staging hook for screenshots: real states reached through the game's own
-// functions (recordCatch, createFight, the shop), never painted mock-ups.
+// functions (recordCatch, createFight, the leap, the trophy card), never
+// painted mock-ups.
 function prefillLedger(rows) {
   for (const [id, kg] of rows) {
     const sp = speciesById(id);
@@ -625,26 +714,45 @@ window.__glassreef = {
     state.shopOpen = false;
     state.card = null;
     state.particles = [];
-    if (name === "fight-noon") {
-      state.hour = 11.4; state.phase = "noon"; state.spotId = "reef";
+    state.combo = 0;
+    state.bestCombo = 0;
+    if (name === "leap-noon") {
+      // The cover: a Glass Marlin mid-leap in golden light, line taut,
+      // splash crown under it, streak burning in the top bar.
+      state.hour = 11.4; state.phase = "noon"; state.spotId = "drop";
+      state.weather = "golden";
+      state.combo = 4; state.bestCombo = 4;
       state.ledger = newLedger();
-      state.ledger.orderCoins = 340;
-      prefillLedger([["sergeant", 0.8], ["anthias", 0.3], ["surgeon", 1.4], ["sardine", 0.4],
-        ["snapper", 2.6], ["sergeant", 0.6], ["anthias", 0.2], ["sardine", 0.3]]);
-      state.lure = { toX: 690, bobberY: VIEW.surfaceY, lureY: 470, sinkY: 470 };
-      const sp = speciesById("parrot");
-      state.fight = createFight(sp, 3.6, state.rod, () => 0.5);
-      state.fight.distance = 0.46;
-      state.fight.tension = 52;
-      state.fight.stamina = 0.62;
+      state.ledger.orderCoins = 640;
+      state.ledger.ownedBaits.push("squid");
+      state.ledger.baitId = "squid";
+      state.ledger.ownedRods.push("carbon");
+      state.ledger.rodId = "carbon";
+      prefillLedger([["sergeant", 0.8], ["anthias", 0.3], ["surgeon", 1.4], ["snapper", 2.6],
+        ["parrot", 3.4], ["trevally", 4.1], ["lionfish", 2.2], ["snapper", 3.0]]);
+      state.lure = { toX: 860, bobberY: VIEW.surfaceY, lureY: 520, sinkY: 520 };
+      const sp = speciesById("marlin");
+      state.fight = createFight(sp, 27.4, state.rod, () => 0.5);
+      state.fight.distance = 0.52;
+      state.fight.tension = 74;
+      state.fight.stamina = 0.58;
       state.fight.surgeTimer = 99;
-      state.fight.message = "Hooked a Parrotfish! Hold SPACE to reel — ease off on the surge!";
+      state.fight.leaping = true;
+      state.fight.leap = 0.08;
+      state.fight.leapTimer = 99;
+      state.fight.hookGrade = "perfect";
+      state.fight.message = "The Glass Marlin LEAPS — let go of SPACE!";
       state.mode = "fight";
-      state.lean = 0.16;
-      say("Hooked a Parrotfish! Hold SPACE to reel — ease off on the surge!", "good");
-      state.hint = "hold SPACE reel · release on SURGE";
+      state.lean = 0.18;
+      say("🐟 The Glass Marlin LEAPS — let go of SPACE!", "alert");
+      state.hint = "release SPACE on the leap!";
+      const pos = fightFishPosition(state.fight, state.lure.toX, VIEW.surfaceY, VIEW.floorY, state.time);
+      splash(pos.x - 60, VIEW.surfaceY, 46, "#ffffff");
+      splash(pos.x + 40, VIEW.surfaceY, 30, "#b3e5fc");
     } else if (name === "bite-dusk") {
       state.hour = 17.9; state.phase = "dusk"; state.spotId = "reef";
+      state.weather = "breeze";
+      state.combo = 2; state.bestCombo = 3;
       state.ledger = newLedger();
       state.ledger.orderCoins = 300;
       prefillLedger([["sardine", 0.3], ["sergeant", 0.7], ["surgeon", 1.2], ["anthias", 0.2],
@@ -659,6 +767,8 @@ window.__glassreef = {
       splash(672, VIEW.surfaceY, 30, "#fff59d");
     } else if (name === "night-deep") {
       state.hour = 19.25; state.phase = "night"; state.spotId = "drop";
+      state.weather = "breeze";
+      state.combo = 3; state.bestCombo = 3;
       state.ledger = newLedger();
       state.ledger.ownedBaits.push("squid", "glow");
       state.ledger.baitId = "glow";
@@ -666,7 +776,7 @@ window.__glassreef = {
       state.ledger.rodId = "carbon";
       state.ledger.orderCoins = 620;
       prefillLedger([["snapper", 3.0], ["trevally", 4.8], ["eel", 3.9], ["surgeon", 1.5],
-        ["sergeant", 0.8], ["anthias", 0.3], ["sardine", 0.4], ["snapper", 2.2]]);
+        ["sergeant", 0.8], ["anthias", 0.3], ["sardine", 0.4], ["lionfish", 2.6]]);
       state.lure = { toX: 884, bobberY: VIEW.surfaceY, lureY: 560, sinkY: 560 };
       const sp = speciesById("ray");
       state.fight = createFight(sp, 13.5, state.rod, () => 0.5);
@@ -675,27 +785,36 @@ window.__glassreef = {
       state.fight.stamina = 0.78;
       state.fight.surge = 9;
       state.fight.surgeTimer = 99;
+      state.fight.leapTimer = 99;
       state.fight.message = "⚠ Moon Ray SURGE — let go of SPACE or the line snaps!";
       state.mode = "fight";
       state.lean = 0.2;
       say(state.fight.message, "alert");
       state.hint = "release SPACE on the surge!";
-    } else if (name === "shop-dusk") {
-      state.hour = 16.9; state.phase = "dusk"; state.spotId = "reef";
+    } else if (name === "trophy") {
+      // The payoff: legend landed, trophy card up, ledger and journal
+      // showing the whole day behind it.
+      state.hour = 16.9; state.phase = "dusk"; state.spotId = "drop";
+      state.weather = "golden";
+      state.combo = 5; state.bestCombo = 5;
       state.ledger = newLedger();
-      state.ledger.ownedBaits.push("squid");
+      state.ledger.ownedBaits.push("squid", "glow");
       state.ledger.baitId = "squid";
-      state.ledger.orderCoins = 780;
+      state.ledger.ownedRods.push("carbon", "reefpro");
+      state.ledger.rodId = "reefpro";
+      state.ledger.orderCoins = 900;
       prefillLedger([["grouper", 9.8], ["snapper", 3.2], ["parrot", 3.4], ["trevally", 4.1],
-        ["surgeon", 1.4], ["sergeant", 0.8], ["anthias", 0.3], ["sardine", 0.4]]);
-      state.mode = "aim";
-      state.aimX = 680;
-      state.shopOpen = true;
-      state.shopRows = shopShelves(state.ledger);
-      state.shopIndex = 4;   // Carbon Rod highlighted
-      state.shopMessage = "↑ ↓ choose · ENTER buy / rig · B back to the water";
-      say("The day's catch pays for better gear.", "good");
-      state.hint = "B close shop · SPACE cast";
+        ["lionfish", 2.4], ["surgeon", 1.4], ["sergeant", 0.8], ["marlin", 27.4]]);
+      const sp = speciesById("marlin");
+      state.card = {
+        species: sp, kg: 27.4, coins: 714, isRecord: true,
+        age: 0.6, grade: "perfect", combo: 5,
+      };
+      state.mode = "caught";
+      state.lean = -0.05;
+      say("🏆 LEGEND LANDED! Glass Marlin, 27.4 kg — written in the ledger.", "good");
+      state.hint = "SPACE cast again · B spend coins in the shop";
+      confetti(480, 260, 80);
     }
     draw();
   },

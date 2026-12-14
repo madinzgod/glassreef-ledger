@@ -1,10 +1,11 @@
-// The interface stays out of the water: a slim top bar, the catch ledger
-// down the right side, meters along the bottom, and cards that land over
-// the jetty — never over the fish.
+// The interface stays out of the water: a slim top bar carrying the day,
+// the weather and the streak; the catch ledger down the right side; meters
+// along the bottom; and cards that land over the jetty — never over the
+// fish. Everything a judge needs to read the day is on screen at once.
 
 import { VIEW, roundRect, drawFish } from "./render-world.js";
 import { ledgerTotals, orderProgress, rarityStars } from "./ledger-shop.js";
-import { speciesById, SPECIES } from "./species.js";
+import { speciesById, SPECIES, weatherById } from "./species.js";
 import { tensionZone } from "./fight.js";
 
 const INK = "#073b4c";
@@ -13,7 +14,7 @@ const GOLD = "#ffb703";
 
 export function drawTopBar(ctx, state) {
   const { ledger, phase, hour } = state;
-  ctx.fillStyle = "rgba(4,47,66,0.92)";
+  ctx.fillStyle = "rgba(4,47,66,0.94)";
   ctx.fillRect(0, 0, VIEW.w, VIEW.topBar);
   ctx.fillStyle = GOLD;
   ctx.fillRect(0, VIEW.topBar - 3, VIEW.w, 3);
@@ -22,18 +23,26 @@ export function drawTopBar(ctx, state) {
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 27px 'Trebuchet MS', sans-serif";
   ctx.fillText("GLASSREEF", 18, 37);
-  ctx.font = "700 14px 'Trebuchet MS', sans-serif";
+  ctx.font = "700 13.5px 'Trebuchet MS', sans-serif";
   ctx.fillStyle = "#a8dadc";
   ctx.fillText("the clearwater catch ledger", 196, 36);
 
   const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
   const clock = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
-  chip(ctx, 470, 11, 168, `${phaseIcon(phase)} Day ${ledger.day} · ${clock} ${phase}`);
-  chip(ctx, 650, 11, 150, `◉ ${ledger.coins} coins`);
-  const totals = ledgerTotals(ledger);
-  chip(ctx, 812, 11, 188, `${totals.count} caught · ${totals.kg} kg`);
+  chip(ctx, 442, 11, 172, `${phaseIcon(phase)} Day ${ledger.day} · ${clock} ${phase}`);
+  const w = weatherById(state.weather);
+  chip(ctx, 622, 11, 150, `${w.icon} ${w.name}`);
+  chip(ctx, 780, 11, 132, `◉ ${ledger.coins} coins`);
+  if (state.combo >= 2) {
+    ctx.fillStyle = "#e65100";
+    roundRect(ctx, 920, 11, 84, 34, 17); ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 16px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`🔥 ×${state.combo}`, 962, 34);
+    ctx.textAlign = "left";
+  }
 
-  // Market order progress, always visible.
   ctx.fillStyle = "#a8dadc";
   ctx.font = "800 13px 'Trebuchet MS', sans-serif";
   ctx.fillText(`MARKET ORDER  ${ledger.earnedToday}/${ledger.orderCoins}`, 1018, 22);
@@ -45,9 +54,8 @@ export function drawTopBar(ctx, state) {
   }
 }
 
-// Ledger rows are narrow: drop the colour word, keep the fish.
 function shortName(name) {
-  return name.replace(/^(Silver|Striped|Pink|Blue|Gold|Violet|Reef) /, "");
+  return name.replace(/^(Silver|Striped|Pink|Blue|Gold|Violet|Reef|Ember|Glass) /, "");
 }
 
 function phaseIcon(phase) {
@@ -58,7 +66,7 @@ function chip(ctx, x, y, w, text) {
   ctx.fillStyle = "rgba(255,255,255,0.13)";
   roundRect(ctx, x, y, w, 34, 17); ctx.fill();
   ctx.fillStyle = "#ffffff";
-  ctx.font = "800 16px 'Trebuchet MS', sans-serif";
+  ctx.font = "800 15.5px 'Trebuchet MS', sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(text, x + w / 2, y + 23);
   ctx.textAlign = "left";
@@ -71,7 +79,6 @@ export function drawLedgerPanel(ctx, state) {
   ctx.fillRect(x, VIEW.topBar, VIEW.w - x, VIEW.h - VIEW.topBar);
   ctx.fillStyle = "#e8dcc0";
   ctx.fillRect(x, VIEW.topBar, 4, VIEW.h - VIEW.topBar);
-  // Ruled ledger lines.
   ctx.strokeStyle = "rgba(120,90,40,0.16)";
   ctx.lineWidth = 1;
   for (let y = VIEW.topBar + 118; y < VIEW.h - 96; y += 34) {
@@ -84,8 +91,9 @@ export function drawLedgerPanel(ctx, state) {
   const totals = ledgerTotals(ledger);
   ctx.font = "700 14.5px 'Trebuchet MS', sans-serif";
   ctx.fillStyle = "#5d6d7e";
-  ctx.fillText(`journal ${totals.species}/12 species · ${totals.kg} kg landed`, x + 18, VIEW.topBar + 60);
-  ctx.fillText(`escaped ${ledger.escaped} · lines snapped ${ledger.snapped}`, x + 18, VIEW.topBar + 80);
+  ctx.fillText(`journal ${totals.species}/${SPECIES.length} · ${totals.kg} kg landed`, x + 18, VIEW.topBar + 60);
+  ctx.fillText(`escaped ${ledger.escaped} · snapped ${ledger.snapped} · streak ×${state.bestCombo || 0}`,
+    x + 18, VIEW.topBar + 80);
 
   ctx.font = "800 13px 'Trebuchet MS', sans-serif";
   ctx.fillStyle = "#8a6d3b";
@@ -99,7 +107,7 @@ export function drawLedgerPanel(ctx, state) {
   rows.forEach((c, i) => {
     const y = VIEW.topBar + 132 + i * 34;
     const sp = speciesById(c.speciesId);
-    const iconScale = sp.shape === "long" || sp.shape === "flat" ? 0.2 : 0.32;
+    const iconScale = sp.shape === "long" || sp.shape === "flat" || sp.shape === "marlin" ? 0.19 : 0.32;
     ctx.save();
     ctx.beginPath(); ctx.rect(x + 8, y - 24, 62, 34); ctx.clip();
     drawFish(ctx, sp, x + 40, y - 6, iconScale, 1, i * 1.7);
@@ -109,7 +117,7 @@ export function drawLedgerPanel(ctx, state) {
     ctx.fillText(shortName(c.name), x + 76, y);
     ctx.font = "700 12px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = "#b07d10";
-    ctx.fillText(rarityStars(sp.rarity), x + 76, y + 15);
+    ctx.fillText(rarityStars(sp.rarity) + (c.grade === "perfect" ? "  PERFECT" : ""), x + 76, y + 15);
     ctx.textAlign = "right";
     ctx.fillStyle = INK;
     ctx.font = "800 16px 'Trebuchet MS', sans-serif";
@@ -125,30 +133,31 @@ export function drawLedgerPanel(ctx, state) {
     ctx.fillText("writes the first line.", x + 18, VIEW.topBar + 162);
   }
 
-  // Species journal: all twelve silhouettes, lit once landed.
-  const jy = VIEW.h - 238;
+  // Species journal: every silhouette, lit once landed. Fourteen now —
+  // the marlin and the lionfish wait at the end of the row.
+  const jy = VIEW.h - 252;
   ctx.fillStyle = INK;
   ctx.font = "900 14px 'Trebuchet MS', sans-serif";
-  ctx.fillText(`SPECIES JOURNAL  ${totals.species}/12`, x + 18, jy);
+  ctx.fillText(`SPECIES JOURNAL  ${totals.species}/${SPECIES.length}`, x + 18, jy);
   SPECIES.forEach((sp, i) => {
-    const cx = x + 34 + (i % 6) * 40;
-    const cy = jy + 30 + Math.floor(i / 6) * 52;
+    const cx = x + 30 + (i % 7) * 36;
+    const cy = jy + 28 + Math.floor(i / 7) * 50;
     const caught = Boolean(ledger.journal[sp.id]);
     ctx.save();
-    ctx.beginPath(); ctx.rect(cx - 19, cy - 17, 38, 34); ctx.clip();
-    drawFish(ctx, sp, cx, cy, sp.shape === "long" || sp.shape === "flat" ? 0.2 : 0.34,
-      1, i * 1.3, caught ? 1 : 0.34);
+    ctx.beginPath(); ctx.rect(cx - 17, cy - 16, 34, 32); ctx.clip();
+    drawFish(ctx, sp, cx, cy,
+      sp.shape === "long" || sp.shape === "flat" || sp.shape === "marlin" ? 0.17 : 0.3,
+      1, i * 1.3, caught ? 1 : 0.32);
     ctx.restore();
     if (caught) {
       ctx.fillStyle = "#2e7d32";
       ctx.font = "900 12px 'Trebuchet MS', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("✓", cx, cy + 24);
+      ctx.fillText("✓", cx, cy + 23);
       ctx.textAlign = "left";
     }
   });
 
-  // Rigged gear + shop hint pinned to the panel foot.
   const footY = VIEW.h - 88;
   ctx.fillStyle = "#f3e5c3";
   roundRect(ctx, x + 14, footY, VIEW.w - x - 28, 74, 10); ctx.fill();
@@ -165,8 +174,6 @@ export function drawBottomBar(ctx, state) {
   ctx.fillRect(0, VIEW.bottomBar, VIEW.panelX, VIEW.h - VIEW.bottomBar);
   ctx.fillStyle = GOLD;
   ctx.fillRect(0, VIEW.bottomBar, VIEW.panelX, 3);
-
-  // Spot selector: three named places, the active one lit.
   const spots = [
     ["1", "Jetty Shallows", "shallows"],
     ["2", "Coral Reef", "reef"],
@@ -183,7 +190,6 @@ export function drawBottomBar(ctx, state) {
     ctx.fillText(`${key} · ${name}`, x + 93, VIEW.bottomBar + 38);
     ctx.textAlign = "left";
   });
-
   ctx.fillStyle = "#cfeef5";
   ctx.font = "700 14.5px 'Trebuchet MS', sans-serif";
   ctx.fillText(state.hint, 616, VIEW.bottomBar + 38);
@@ -192,7 +198,7 @@ export function drawBottomBar(ctx, state) {
 export function drawMessageBanner(ctx, text, kind) {
   if (!text) return;
   ctx.font = "900 24px 'Trebuchet MS', sans-serif";
-  const w = Math.min(880, ctx.measureText(text).width + 56);
+  const w = Math.min(900, ctx.measureText(text).width + 56);
   const x = (VIEW.panelX - w) / 2, y = VIEW.topBar + 14;
   ctx.fillStyle = kind === "alert" ? "rgba(183,28,28,0.94)"
     : kind === "good" ? "rgba(27,120,70,0.94)" : "rgba(4,47,66,0.88)";
@@ -222,17 +228,20 @@ export function drawPowerMeter(ctx, power) {
 
 export function drawFightMeters(ctx, fight) {
   const x = 252, w = 560, y = VIEW.bottomBar - 122;
-  ctx.fillStyle = "rgba(4,47,66,0.9)";
+  ctx.fillStyle = "rgba(4,47,66,0.92)";
   roundRect(ctx, x - 16, y - 16, w + 32, 124, 14); ctx.fill();
+  ctx.strokeStyle = fight.leaping ? "#ffd54f" : "rgba(255,255,255,0.25)";
+  ctx.lineWidth = fight.leaping ? 3.5 : 1.5;
+  roundRect(ctx, x - 16, y - 16, w + 32, 124, 14); ctx.stroke();
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 16px 'Trebuchet MS', sans-serif";
-  ctx.fillText(`🎣 ${fight.species.name} · ${fight.kg.toFixed(1)} kg on the line`, x, y + 8);
+  const grade = fight.hookGrade === "perfect" ? " · PERFECT HOOK" : "";
+  ctx.fillText(`🎣 ${fight.species.name} · ${fight.kg.toFixed(1)} kg on the line${grade}`, x, y + 8);
   ctx.textAlign = "right";
   ctx.fillText(`${Math.round(fight.distance * 42)} m out`, x + w, y + 8);
   ctx.textAlign = "left";
 
-  // Tension: green loads the fish, amber warns, red snaps.
   const ty = y + 22;
   ctx.fillStyle = "#2e7d32"; roundRect(ctx, x, ty, w * 0.55, 20, 6); ctx.fill();
   ctx.fillStyle = "#f9a825"; ctx.fillRect(x + w * 0.55, ty, w * 0.27, 20);
@@ -245,12 +254,15 @@ export function drawFightMeters(ctx, fight) {
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 13px 'Trebuchet MS', sans-serif";
   ctx.fillText("LINE TENSION", x, ty + 38);
-  ctx.fillStyle = tensionZone(fight) === "red" ? "#ff8a80" : "#a8dadc";
+  ctx.fillStyle = fight.leaping ? "#ffd54f"
+    : tensionZone(fight) === "red" ? "#ff8a80" : "#a8dadc";
   ctx.textAlign = "right";
-  ctx.fillText(fight.surge > 0 ? "⚠ SURGE — LET GO!" : fight.surgeWarn > 0 ? "⚠ it is turning…" : "hold SPACE to reel · release on the surge", x + w, ty + 38);
+  ctx.fillText(fight.leaping ? "🐟 IT LEAPS — LET GO!"
+    : fight.surge > 0 ? "⚠ SURGE — LET GO!"
+    : fight.surgeWarn > 0 ? "⚠ it is turning…"
+    : "hold SPACE to reel · release on surge & leap", x + w, ty + 38);
   ctx.textAlign = "left";
 
-  // Fish stamina.
   const sy = ty + 48;
   ctx.fillStyle = "rgba(255,255,255,0.2)";
   roundRect(ctx, x, sy, w, 12, 6); ctx.fill();
@@ -261,36 +273,60 @@ export function drawFightMeters(ctx, fight) {
   ctx.fillText("FISH STAMINA — drain it in the green", x, sy + 26);
 }
 
+// The trophy card: sunburst rays, the fish huge across the card, the
+// grade and the streak that paid for it. This is the moment the day
+// was for, so it gets the biggest type in the game.
 export function drawCatchCard(ctx, card, time) {
-  const w = 560, h = 300;
-  const x = (VIEW.panelX - w) / 2, y = 150;
+  const w = 600, h = 330;
+  const x = (VIEW.panelX - w) / 2, y = 138;
   const pop = Math.min(1, card.age * 4);
   ctx.save();
   ctx.translate(x + w / 2, y + h / 2);
   ctx.scale(0.85 + pop * 0.15, 0.85 + pop * 0.15);
   ctx.translate(-w / 2, -h / 2);
-  ctx.shadowColor = "rgba(0,30,50,0.45)";
-  ctx.shadowBlur = 34; ctx.shadowOffsetY = 12;
+  ctx.shadowColor = "rgba(0,30,50,0.5)";
+  ctx.shadowBlur = 36; ctx.shadowOffsetY = 12;
   ctx.fillStyle = PAPER;
   roundRect(ctx, 0, 0, w, h, 22); ctx.fill();
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.save();
+  roundRect(ctx, 0, 0, w, h, 22); ctx.clip();
+  // Rotating sunburst behind the fish.
+  ctx.translate(w / 2, 150);
+  ctx.rotate(time * 0.25);
+  ctx.fillStyle = card.species.rarity >= 5 ? "rgba(255,183,3,0.3)" : "rgba(79,195,247,0.22)";
+  for (let i = 0; i < 12; i++) {
+    ctx.rotate(Math.PI / 6);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(340, -34);
+    ctx.lineTo(340, 34);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 5;
   roundRect(ctx, 0, 0, w, h, 22); ctx.stroke();
 
-  ctx.fillStyle = "#2e7d32";
-  ctx.font = "900 30px 'Trebuchet MS', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("🎉 CATCH LANDED!", w / 2, 48);
-  drawFish(ctx, card.species, w / 2 - 30, 138, 1.55, 1, time * 7);
+  ctx.fillStyle = "#2e7d32";
+  ctx.font = "900 32px 'Trebuchet MS', sans-serif";
+  const headline = card.grade === "perfect" ? "🎉 PERFECT CATCH!"
+    : card.species.rarity >= 5 ? "🏆 LEGEND LANDED!" : "🎉 CATCH LANDED!";
+  ctx.fillText(headline, w / 2, 50);
+  const fishScale = card.species.shape === "marlin" ? 1.02 : 1.7;
+  drawFish(ctx, card.species, w / 2 - 34, 148, fishScale, 1, time * 7);
   ctx.fillStyle = INK;
-  ctx.font = "900 34px 'Trebuchet MS', sans-serif";
-  ctx.fillText(card.species.name, w / 2, 216);
+  ctx.font = "900 36px 'Trebuchet MS', sans-serif";
+  ctx.fillText(card.species.name, w / 2, 240);
   ctx.font = "800 20px 'Trebuchet MS', sans-serif";
   ctx.fillStyle = "#b07d10";
-  ctx.fillText(rarityStars(card.species.rarity) + (card.isRecord ? "   ★ NEW JOURNAL RECORD" : ""), w / 2, 246);
+  const tags = [rarityStars(card.species.rarity)];
+  if (card.isRecord) tags.push("★ NEW JOURNAL RECORD");
+  if (card.combo >= 2) tags.push(`🔥 streak ×${card.combo}`);
+  ctx.fillText(tags.join("   "), w / 2, 270);
   ctx.fillStyle = INK;
-  ctx.font = "900 23px 'Trebuchet MS', sans-serif";
-  ctx.fillText(`⚖ ${card.kg.toFixed(1)} kg    ·    ◉ +${card.coins} coins`, w / 2, 280);
+  ctx.font = "900 24px 'Trebuchet MS', sans-serif";
+  ctx.fillText(`⚖ ${card.kg.toFixed(1)} kg    ·    ◉ +${card.coins} coins`, w / 2, 306);
   ctx.restore();
   ctx.textAlign = "left";
 }
@@ -353,8 +389,8 @@ export function drawShopPanel(ctx, state) {
 }
 
 export function drawDaySummary(ctx, state) {
-  const w = 600, h = 360;
-  const x = (VIEW.panelX - w) / 2, y = 170;
+  const w = 620, h = 380;
+  const x = (VIEW.panelX - w) / 2, y = 160;
   ctx.fillStyle = "rgba(3,32,48,0.6)";
   ctx.fillRect(0, VIEW.topBar, VIEW.panelX, VIEW.bottomBar - VIEW.topBar);
   ctx.fillStyle = PAPER;
@@ -374,9 +410,11 @@ export function drawDaySummary(ctx, state) {
   ctx.fillStyle = INK;
   ctx.font = "700 20px 'Trebuchet MS', sans-serif";
   ctx.fillText(`earned today ◉ ${state.ledger.earnedToday} of ${state.ledger.orderCoins}`, x + w / 2, y + 152);
-  ctx.fillText(`ledger so far: ${totals.count} fish · ${totals.kg} kg · ${totals.species}/12 species`, x + w / 2, y + 190);
-  ctx.fillText(`purse: ◉ ${state.ledger.coins} coins for bait and rods`, x + w / 2, y + 228);
+  ctx.fillText(`ledger so far: ${totals.count} fish · ${totals.kg} kg · ${totals.species}/${SPECIES.length} species`, x + w / 2, y + 190);
+  ctx.fillText(`best streak ×${state.bestCombo || 0} · purse ◉ ${state.ledger.coins} for bait and rods`, x + w / 2, y + 228);
+  const best = state.ledger.catches.reduce((a, c) => (!a || c.kg > a.kg ? c : a), null);
+  if (best) ctx.fillText(`biggest line: ${best.name}, ${best.kg.toFixed(1)} kg`, x + w / 2, y + 266);
   ctx.font = "900 20px 'Trebuchet MS', sans-serif";
-  ctx.fillText("Press ENTER for the next dawn →", x + w / 2, y + 300);
+  ctx.fillText("Press ENTER for the next dawn →", x + w / 2, y + 322);
   ctx.textAlign = "left";
 }

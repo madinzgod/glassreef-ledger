@@ -1,6 +1,9 @@
-// The fight: a hooked fish runs, surges and tires. Hold to reel and the
-// tension climbs; ease off during a surge or the line snaps. Reading the
-// fish beats mashing — the meter, the warning and the splash all agree.
+// The fight: a hooked fish runs, surges, leaps and tires. Hold to reel and
+// the tension climbs; ease off during a surge or the line snaps. Big fish
+// also throw themselves clean out of the water — a leap shakes the hook
+// loose if you keep the line bar-tight through it, so dip the rod (let go)
+// as it jumps. Reading the fish beats mashing: meter, warning, splash and
+// leap all tell the same story.
 
 export function createFight(species, kg, rod, rand) {
   const heft = kg / species.kg[1];               // 0..1 within the species
@@ -16,6 +19,10 @@ export function createFight(species, kg, rod, rand) {
     surgeTimer: 2.2 + rand() * 2.4,
     surge: 0,                                    // seconds of surge left
     surgeWarn: 0,                                // telegraph before the run
+    leapTimer: species.size > 1.3 ? 1.6 + rand() * 2.2 : 999,
+    leap: 0,                                     // 0..1 through the jump arc
+    leaping: false,
+    hookGrade: "good",                           // perfect | great | good
     thrash: rand() * Math.PI * 2,
     overRed: 0,                                  // time spent past the cap
     state: "fighting",                           // fighting | caught | snapped | escaped
@@ -50,6 +57,31 @@ export function stepFight(fight, reeling, dt, rand) {
   }
   const surging = fight.surge > 0;
   if (surging) fight.surge -= dt;
+
+  // Leaps: heavy fish jump. Bar-tight line through a leap = shaken hook
+  // (distance jumps back); a dipped rod rides it out and tires the fish.
+  if (fight.leaping) {
+    fight.leap += dt / 0.95;
+    if (fight.leap >= 1) {
+      fight.leaping = false;
+      fight.leap = 0;
+      fight.leapTimer = 2.4 + rand() * 2.6;
+      if (reeling && fight.tension > fight.tensionCap * 0.72) {
+        fight.distance = Math.min(1.05, fight.distance + 0.16);
+        fight.message = "It shook the hook mid-leap — dip the rod as it jumps!";
+      } else {
+        fight.stamina = Math.max(0.12, fight.stamina - 0.09);
+        fight.message = "What a leap! It lands tired — reel now!";
+      }
+    }
+  } else if (fight.leapTimer < 900) {
+    fight.leapTimer -= dt;
+    if (fight.leapTimer <= 0 && fight.distance > 0.18 && fight.distance < 0.92) {
+      fight.leaping = true;
+      fight.leap = 0;
+      fight.message = `The ${fight.species.name} LEAPS — let go of SPACE!`;
+    }
+  }
 
   const tired = 1.25 - fight.stamina;            // a tired fish pulls less
   if (reeling) {
@@ -92,6 +124,8 @@ export function stepFight(fight, reeling, dt, rand) {
   } else if (fight.distance >= 1.1 && fight.stamina > 0.9) {
     fight.state = "escaped";
     fight.message = "It shook the hook and vanished into the reef.";
+  } else if (fight.leaping) {
+    fight.message = `The ${fight.species.name} LEAPS — let go of SPACE!`;
   } else if (!surging && fight.surgeWarn <= 0) {
     fight.message = reeling
       ? (zone === "red" ? "Too tight — ease off a breath!" : "Reeling… keep it in the green.")
@@ -103,10 +137,17 @@ export function stepFight(fight, reeling, dt, rand) {
 export function fightFishPosition(fight, lureX, surfaceY, floorY, time) {
   // The fish hangs on the line between the cast point and the jetty,
   // rising toward the surface as it comes in, thrashing side to side.
+  // Mid-leap it arcs clear of the surface, nose up then nose down.
   const x = 240 + (lureX - 240) * fight.distance
     + Math.sin(fight.thrash) * 16 * fight.distance;
   const depth = 0.25 + fight.distance * 0.5;
-  const y = surfaceY + (floorY - surfaceY) * depth
+  let y = surfaceY + (floorY - surfaceY) * depth
     + Math.sin(time * 3 + fight.thrash) * 10;
-  return { x, y };
+  let angle = Math.sin(fight.thrash) * 0.14;
+  if (fight.leaping) {
+    const k = fight.leap;
+    y = surfaceY - Math.sin(k * Math.PI) * 104 + 34;
+    angle = (0.5 - k) * 1.5;                     // up, level, down
+  }
+  return { x, y, angle, leaping: fight.leaping };
 }

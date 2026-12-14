@@ -1,6 +1,8 @@
-// Glassreef species book: twelve lagoon fish, where they live, when they
+// Glassreef species book: fourteen lagoon fish, where they live, when they
 // bite, and what they are worth at the dockside market. Spots, baits and
-// rods live here too so the bite table is one readable place.
+// rods live here too so the bite table is one readable place. Two of them
+// are the lagoon's legends: the Glass Marlin that leaps clean out of the
+// water on the line, and the Ember Lionfish that only rises in a squall.
 
 export const SPOTS = [
   { id: "shallows", name: "Jetty Shallows", depth: [0.18, 0.45], x: [300, 560],
@@ -80,7 +82,32 @@ export const SPECIES = [
     body: "#78909c", belly: "#eceff1", fin: "#37474f", size: 1.9,
     spot: "drop", times: ["dusk", "night"], bait: "squid",
     kg: [9.0, 24.0], coins: 260, rarity: 5, strength: 2.4, speed: 1.8 },
+  { id: "lionfish", name: "Ember Lionfish", shape: "round", pattern: "stripes",
+    body: "#ff7043", belly: "#ffe0b2", fin: "#bf360c", size: 1.0,
+    spot: "reef", times: ["dusk", "night"], bait: "glow",
+    kg: [1.0, 3.2], coins: 150, rarity: 4, strength: 1.3, speed: 0.8 },
+  { id: "marlin", name: "Glass Marlin", shape: "marlin", pattern: "bands",
+    body: "#1565c0", belly: "#e3f2fd", fin: "#0d47a1", size: 2.15,
+    spot: "drop", times: ["dawn", "noon", "dusk"], bait: "squid",
+    kg: [14.0, 38.0], coins: 420, rarity: 5, strength: 2.7, speed: 2.2 },
 ];
+
+// Weather over the lagoon. It rolls every few casts: a squall stirs the
+// deep fish up, golden light makes everything worth more at the dock.
+export const WEATHERS = [
+  { id: "sunny", name: "Sunny", icon: "☀️", bite: 1.0, value: 1.0,
+    note: "clear water, honest bites" },
+  { id: "breeze", name: "Sea Breeze", icon: "🌬️", bite: 0.85, value: 1.0,
+    note: "ripples hide the bobber dip a little" },
+  { id: "squall", name: "Squall", icon: "🌧️", bite: 0.7, value: 1.25,
+    note: "rain stirs big fish up — and pays more" },
+  { id: "golden", name: "Golden Light", icon: "🌈", bite: 1.15, value: 1.5,
+    note: "after the rain: rare fish, rich prices" },
+];
+
+export function weatherById(id) {
+  return WEATHERS.find((w) => w.id === id) || WEATHERS[0];
+}
 
 export function speciesById(id) {
   return SPECIES.find((s) => s.id === id) || SPECIES[0];
